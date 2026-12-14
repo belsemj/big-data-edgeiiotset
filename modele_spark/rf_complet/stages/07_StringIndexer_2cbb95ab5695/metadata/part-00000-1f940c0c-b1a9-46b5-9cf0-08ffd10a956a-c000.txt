@@ -1,0 +1,1 @@
+{"class":"org.apache.spark.ml.feature.StringIndexerModel","timestamp":1796240688388,"sparkVersion":"4.3.0","uid":"StringIndexer_2cbb95ab5695","paramMap":{"handleInvalid":"keep","inputCol":"mqtt_topic","outputCol":"mqtt_topic_idx"},"defaultParamMap":{"handleInvalid":"error","outputCol":"StringIndexer_2cbb95ab5695__output","stringOrderType":"frequencyDesc"}}

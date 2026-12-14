@@ -1,0 +1,1 @@
+{"class":"org.apache.spark.ml.feature.StringIndexerModel","timestamp":1796240687604,"sparkVersion":"4.3.0","uid":"StringIndexer_6d2e78ff39d4","paramMap":{"handleInvalid":"keep","inputCol":"mqtt_protoname","outputCol":"mqtt_protoname_idx"},"defaultParamMap":{"handleInvalid":"error","outputCol":"StringIndexer_6d2e78ff39d4__output","stringOrderType":"frequencyDesc"}}
