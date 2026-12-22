@@ -23,5 +23,18 @@ services:
       - elasticsearch
     restart: unless-stopped
 
+  # Application interactive. Pour la lancer seule : docker compose up -d --build app
+  app:
+    build: ./app
+    container_name: app-bigdata
+    environment:
+      - ES_URL=http://host.docker.internal:9200
+      - KIBANA_URL=http://localhost:5601
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "8501:8501"
+    restart: unless-stopped
+
 volumes:
   es-data:

@@ -10,8 +10,9 @@ Construire une chaîne complète de **détection d'intrusion** :
 1. Entraîner des modèles de classification du type d'attaque réseau (scikit-learn puis PySpark).
 2. Stocker les données et les prédictions dans **Elasticsearch**.
 3. Visualiser le trafic et la **performance de détection** dans deux dashboards **Kibana**.
+4. Déployer le modèle dans une **application web interactive**, reliée à Elasticsearch et Kibana.
 
-**Résultat clé :** Random Forest à **92,87 % d'accuracy** sur 15 classes, **0 attaque manquée** (aucune attaque classée « Normal »).
+**Résultat clé :** après correction d'un défaut du dataset, le Random Forest détecte **97,3 % des attaques** et trouve le type exact dans **87,4 %** des cas, sur 15 classes. Le notebook W2 affichait 92,87 % avant cette correction (voir [Résultats](#-résultats)).
 
 ---
 
@@ -22,7 +23,7 @@ Construire une chaîne complète de **détection d'intrusion** :
 - **Cible :** `Attack_type` — **15 classes** (trafic *Normal* + 14 types d'attaques)
 - **Catégories d'attaques :** DDoS (UDP/ICMP/TCP/HTTP), Ransomware, SQL_injection, Uploading, Backdoor, Vulnerability_scanner, Port_Scanning, XSS, Password, MITM, Fingerprinting
 
-> ⚠️ Le CSV n'est pas versionné (trop volumineux). À placer à la racine du projet avant exécution.
+> Le CSV (82 Mo) est inclus dans le dépôt.
 
 ---
 
@@ -64,8 +65,18 @@ big-data-edgeiiotset/
 ├── ingest.py                   # Ingestion du dataset brut (index iot-intrusion)
 ├── predict.py                  # Génération + ingestion des prédictions (index iot-predictions)
 ├── query.py                    # Requêtes / agrégations de vérification
-├── docker-compose.yml          # Elasticsearch + Kibana en une commande
+├── app/                        # Application web interactive (Streamlit)
+│   ├── app.py                  #   Interface : simulation, test, fichier, performance
+│   ├── detecteur.py            #   Préparation des flux et prédiction
+│   ├── entrainer.py            #   Entraînement du modèle de l'application
+│   ├── envoi_elastic.py        #   Envoi des prédictions vers Elasticsearch
+│   ├── verifier_zeros.py       #   Preuve du défaut du dataset (voir Résultats)
+│   ├── modele/                 #   Modèle entraîné, métriques, flux d'exemple
+│   ├── requirements.txt
+│   └── Dockerfile
+├── docker-compose.yml          # Elasticsearch, Kibana et application
 ├── kibana-dashboards.ndjson    # Export des 2 dashboards Kibana
+├── kibana-live.ndjson          # Dashboard « Détection en direct »
 └── README.md
 ```
 
@@ -89,14 +100,16 @@ pip install pandas numpy scikit-learn "elasticsearch==8.15.0"
 git clone https://github.com/belsemj/big-data-edgeiiotset.git
 cd big-data-edgeiiotset
 ```
-Placer ensuite `ML-EdgeIIoT-dataset.csv` à la racine.
 
-### 2. Lancer Elasticsearch + Kibana
+### 2. Lancer Elasticsearch, Kibana et l'application
 ```bash
-docker compose up -d
+docker compose up -d --build
 ```
+- Application : http://localhost:8501
 - Elasticsearch : http://localhost:9200
 - Kibana : http://localhost:5601 *(démarrage ~1-2 min)*
+
+> Lancer seulement l'application : `docker compose up -d --build app`
 
 > Arrêter : `docker compose down` (les données restent dans le volume `es-data`).
 
@@ -122,6 +135,38 @@ Cela recrée automatiquement les **2 dashboards**, toutes leurs visualisations e
 
 > ⚠️ Les index doivent déjà exister (étapes 4 et 5 effectuées) pour que les dashboards affichent des données.
 
+Importer de la même façon `kibana-live.ndjson` pour le dashboard « Détection en direct », alimenté par l'application.
+
+---
+
+## 🖥️ Application interactive
+
+| Onglet | Ce qu'on y fait |
+|---|---|
+| Simulation en direct | Choisir un scénario (DDoS, injection, malware...). Des flux arrivent chaque seconde, le modèle les classe, et les résultats partent dans l'index `iot-live`. |
+| Tester un flux | Prendre un vrai flux, modifier ses valeurs, voir la réponse du modèle changer. |
+| Analyser un fichier | Envoyer un CSV au format Edge-IIoTset et télécharger les prédictions. |
+| Performance | Matrice de confusion et détail par type d'attaque. |
+
+L'application marche aussi sans Elasticsearch : elle garde alors les résultats pour elle.
+
+**Sans Docker**
+```bash
+pip install -r app/requirements.txt
+streamlit run app/app.py
+```
+
+**Mise en ligne gratuite (Streamlit Community Cloud)**
+1. Pousser le dépôt sur GitHub.
+2. Sur [share.streamlit.io](https://share.streamlit.io), se connecter avec GitHub, puis cliquer sur « Create app ».
+3. Choisir le dépôt, la branche `main` et le fichier `app/app.py`, puis déployer.
+
+**Réentraîner le modèle** (avec les mêmes versions que l'application)
+```bash
+docker compose run --rm -v "${PWD}:/projet" -w /projet app python app/entrainer.py
+docker compose up -d --build app
+```
+
 ---
 
 ## 📊 Dashboards
@@ -131,7 +176,7 @@ Cela recrée automatiquement les **2 dashboards**, toutes leurs visualisations e
 
 | Visualisation | Type |
 |---|---|
-| Répartition par type d'attaque | Barres |
+| Répartition par type d'attaque | Camembert |
 | Normal vs Attaque | Camembert |
 | Flux analysés (Normal / Attaque) | KPI |
 | Détail par type d'attaque | Tableau |
@@ -151,7 +196,7 @@ Cela recrée automatiquement les **2 dashboards**, toutes leurs visualisations e
 
 ## 📈 Résultats
 
-**Comparaison des modèles (scikit-learn, split 60/40) :**
+**Comparaison des modèles du notebook W2 (scikit-learn, split 60/40) :**
 
 | Modèle | Accuracy | F1 (weighted) |
 |---|---|---|
@@ -159,17 +204,25 @@ Cela recrée automatiquement les **2 dashboards**, toutes leurs visualisations e
 | Arbre de décision | 0,926 | 0,926 |
 | **Random Forest** | **0,929** | **0,929** |
 
-**Analyse (Random Forest) :**
-- **Diagonale nette** sur la matrice de confusion → classes bien séparées.
-- **Détection parfaite** (~100 %) : Normal, DDoS_UDP/ICMP/TCP, MITM.
-- **Confusions principales** entre attaques web proches : Password, Uploading, SQL_injection, XSS, Backdoor (précision ~77–88 %).
-- **0 attaque manquée** : aucune attaque classée comme trafic normal (recall binaire parfait).
+**Un défaut du dataset gonfle ces scores.** Dans 7 colonnes texte, le même zéro est écrit `0` ou `0.0`, et cette écriture dépend du type de trafic. Le modèle s'en sert pour deviner la classe. Le script `app/verifier_zeros.py` le montre sur les mêmes 60 879 flux de test :
+
+| Random Forest | Type exact trouvé | Attaques manquées |
+|---|---|---|
+| Modèle W2, fichier d'origine | 92,87 % | 0 sur 51 238 |
+| Modèle W2, tous les zéros écrits `0` | 15,84 % | 51 238 sur 51 238 |
+| **Modèle corrigé (application)** | **87,40 %** | **1 381 sur 51 238 (2,7 %)** |
+
+Le modèle corrigé lève aussi une fausse alerte sur 11,1 % des flux normaux.
+
+**Analyse du modèle corrigé :**
+- **Très bien reconnus** (95 % et plus) : DDoS UDP, ICMP et TCP, MITM, Port_Scanning, Vulnerability_scanner.
+- **Plus difficiles** : Uploading, Fingerprinting, DDoS_HTTP, SQL_injection, Password et XSS (65 à 79 %). Le modèle les confond surtout entre elles, et parfois avec le trafic normal.
 
 ---
 
 ## 🧰 Stack technique
 
-`Python` · `pandas` · `scikit-learn` · `PySpark / MLlib` · `Elasticsearch 8.15` · `Kibana 8.15` · `Docker`
+`Python` · `pandas` · `scikit-learn` · `PySpark / MLlib` · `Elasticsearch 8.15` · `Kibana 8.15` · `Streamlit` · `Docker`
 
 ---
 
