@@ -423,9 +423,13 @@ def onglet_performance():
     c = st.columns(4)
     c[0].metric("Attaques détectées", pourcent(m["attaques"] - m["attaques_manquees"], m["attaques"]),
                 help="Attaques signalées, même si le type annoncé n'est pas le bon.")
-    c[1].metric("Attaques manquées", f"{nombre(m['attaques_manquees'])} sur {nombre(m['attaques'])}")
-    c[2].metric("Fausses alertes", f"{nombre(m['fausses_alertes'])} sur {nombre(m['normaux'])}")
+    c[0].caption("tous types confondus")
+    c[1].metric("Attaques manquées", nombre(m["attaques_manquees"]))
+    c[1].caption(f"sur {nombre(m['attaques'])} attaques")
+    c[2].metric("Fausses alertes", nombre(m["fausses_alertes"]))
+    c[2].caption(f"sur {nombre(m['normaux'])} flux normaux")
     c[3].metric("Type exact trouvé", pourcent(m["accuracy"]), help="C'est l'accuracy sur 15 classes.")
+    c[3].caption("parmi 15 types")
 
     ordre = [t for t in TYPES if t in m["classes"]]
     lignes = []
