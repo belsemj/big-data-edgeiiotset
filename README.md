@@ -66,7 +66,11 @@ big-data-edgeiiotset/
 ├── predict.py                  # Génération + ingestion des prédictions (index iot-predictions)
 ├── query.py                    # Requêtes / agrégations de vérification
 ├── app/                        # Application web interactive (Streamlit)
-│   ├── app.py                  #   Interface : simulation, test, fichier, performance
+│   ├── app.py                  #   Les cinq pages de l'application
+│   ├── interface.py            #   Chargement des scènes animées
+│   ├── composants/             #   Scènes animées (JavaScript) et style (CSS)
+│   ├── static/                 #   Polices Overpass
+│   ├── .streamlit/             #   Couleurs et réglages de Streamlit
 │   ├── detecteur.py            #   Préparation des flux et prédiction
 │   ├── entrainer.py            #   Entraînement du modèle de l'application
 │   ├── envoi_elastic.py        #   Envoi des prédictions vers Elasticsearch
@@ -141,12 +145,15 @@ Importer de la même façon `kibana-live.ndjson` pour le dashboard « Détection
 
 ## 🖥️ Application interactive
 
-| Onglet | Ce qu'on y fait |
+L'application a le même style que la présentation : une ligne de métro. Un message est un voyageur, ses 46 variables sont son ticket, et le modèle est le contrôleur.
+
+| Page | Ce qu'on y fait |
 |---|---|
-| Simulation en direct | Choisir un scénario (DDoS, injection, malware...). Des flux arrivent chaque seconde, le modèle les classe, et les résultats partent dans l'index `iot-live`. |
-| Tester un flux | Prendre un vrai flux, modifier ses valeurs, voir la réponse du modèle changer. |
-| Analyser un fichier | Envoyer un CSV au format Edge-IIoTset et télécharger les prédictions. |
-| Performance | Matrice de confusion et détail par type d'attaque. |
+| Départ | Découvrir l'idée de l'application et lancer des intrus sur le réseau. |
+| En direct | Choisir un scénario (DDoS, injection, malware...) et une vitesse. De vrais messages de test arrivent, le modèle les laisse passer ou les arrête, et les résultats partent dans l'index `iot-live`. |
+| À vous | Jouer contre le modèle : 6 tickets à laisser passer ou à arrêter. |
+| Tester | Modifier les valeurs d'un vrai message et voir le vote des 100 arbres changer, ou envoyer un CSV au format Edge-IIoTset et télécharger les réponses. |
+| Résultats | Voir les erreurs du modèle type par type, la matrice de confusion et le détail. |
 
 L'application marche aussi sans Elasticsearch : elle garde alors les résultats pour elle.
 
@@ -160,6 +167,7 @@ streamlit run app/app.py
 1. Pousser le dépôt sur GitHub.
 2. Sur [share.streamlit.io](https://share.streamlit.io), se connecter avec GitHub, puis cliquer sur « Create app ».
 3. Choisir le dépôt, la branche `main` et le fichier `app/app.py`, puis déployer.
+4. Ensuite, chaque `git push` met le site à jour. Si le dossier `app/.streamlit` a changé, cliquer aussi sur « Reboot app » dans le menu « Manage app ».
 
 **Réentraîner le modèle** (avec les mêmes versions que l'application)
 ```bash

@@ -1,6 +1,6 @@
 """Application interactive de détection d'intrusions IoT (projet Big Data, ENIT).
 
-Quatre onglets : simulation en direct, test d'un flux, analyse d'un fichier, performance.
+Cinq pages, comme les arrêts d'une ligne de métro : Départ, En direct, À vous, Tester, Résultats.
 Lancement sans Docker, depuis la racine du projet :  streamlit run app/app.py
 """
 
@@ -15,9 +15,10 @@ import streamlit as st
 
 import detecteur
 import envoi_elastic
+import interface
 
-BLEU, ROSE, VIOLET = "#0EA5E9", "#EC4899", "#A855F7"   # normal, attaque, neutre
-TEXTE, DISCRET, FOND, TRAIT = "#F1EBFB", "#B9A9D6", "#170B26", "#43305F"
+ENCRE, BLEU, ROUGE = "#15171C", "#1749B8", "#E2341D"   # texte, trafic normal, attaque
+PAGES = ["Départ", "En direct", "À vous", "Tester", "Résultats"]
 TYPES = list(detecteur.DESCRIPTIONS)
 ATTAQUES = [t for t in TYPES if t != "Normal"]
 
@@ -30,42 +31,44 @@ SCENARIOS = {
     "Injection": (0.6, detecteur.FAMILLES["Injection"]),
     "Malware": (0.6, detecteur.FAMILLES["Malware"]),
 }
+VITESSES = {"Lente": 2, "Normale": 5, "Rapide": 12}   # messages par seconde
 DRAPEAUX = {0: "Aucun", 2: "SYN", 16: "ACK", 18: "SYN + ACK", 24: "PSH + ACK",
             17: "FIN + ACK", 25: "FIN + PSH + ACK", 4: "RST", 20: "RST + ACK"}
 CHAMPS_MODIFIABLES = {
     "tcp.flags": "Drapeaux TCP",
     "tcp.len": "Données TCP (octets)",
     "tcp.seq": "Numéro de séquence TCP",
-    "tcp.ack": "Numéro d'acquittement TCP",
+    "tcp.ack": "Numéro de réponse TCP",
     "tcp.checksum": "Somme de contrôle TCP",
     "udp.stream": "Numéro du flux UDP",
-    "icmp.seq_le": "Séquence ICMP (ping)",
+    "icmp.seq_le": "Numéro du ping (ICMP)",
     "icmp.checksum": "Somme de contrôle ICMP",
-    "http.request.method": "Méthode HTTP",
-    "http.content_length": "Contenu HTTP (octets)",
+    "http.request.method": "Requête web (HTTP)",
+    "http.content_length": "Contenu web (octets)",
 }
+COMPTEURS = {"Attaque manquée": 2, "Fausse alerte": 3}
 
-st.set_page_config(page_title="Détection d'intrusions IoT", page_icon="🛡️", layout="wide")
-st.markdown(f"""<style>
-[data-testid="stMainBlockContainer"] {{padding-top: 2.2rem; max-width: 1280px;}}
-[data-testid="stMetricValue"] {{font-variant-numeric: tabular-nums;}}
-.st-key-verdict_attaque, .st-key-verdict_normal {{border-radius: 10px; padding: 1.1rem 1.3rem;}}
-.st-key-verdict_attaque {{background: {ROSE}2E;}}
-.st-key-verdict_normal {{background: {BLEU}2E;}}
-</style>""", unsafe_allow_html=True)
+st.set_page_config(page_title="Prochain arrêt : l'intrus", page_icon="🚇", layout="wide")
+interface.habiller()
+etat = st.session_state
 
 
 # ---------- Ressources chargées une seule fois ----------
 
-@st.cache_resource(show_spinner="Chargement du modèle...")
+@st.cache_resource(show_spinner="Le contrôleur arrive...")
 def modele():
     return detecteur.charger()
 
 
 @st.cache_data
 def exemples():
-    """Flux de test jamais vus par le modèle pendant l'entraînement."""
+    """Messages de test jamais vus par le modèle pendant l'entraînement."""
     return pd.read_csv(detecteur.DOSSIER_MODELE / "exemples.csv.gz")
+
+
+@st.cache_data
+def positions_par_type():
+    return {t: np.flatnonzero(exemples()["Attack_type"] == t) for t in TYPES}
 
 
 @st.cache_data
@@ -83,16 +86,16 @@ def elastic_connecte():
     return envoi_elastic.connecte(client_elastic())
 
 
-# ---------- Petits outils d'affichage ----------
+# ---------- Petits outils ----------
 
 def nombre(n):
-    return f"{int(n):,}".replace(",", "\u202f")
+    return f"{int(n):,}".replace(",", "\u00a0")
 
 
 def pourcent(partie, total=1, decimales=1):
     if not total:
-        return "0\u202f%"
-    return f"{100 * partie / total:.{decimales}f}".replace(".", ",") + "\u202f%"
+        return "0\u00a0%"
+    return f"{100 * partie / total:.{decimales}f}".replace(".", ",") + "\u00a0%"
 
 
 def heure_locale():
@@ -102,41 +105,20 @@ def heure_locale():
         return datetime.now(ZoneInfo("Africa/Tunis"))
 
 
-def barres(donnees, valeur, etiquette, couleur, hauteur=26, maximum=None):
-    """Barres horizontales triées, avec la valeur écrite au bout."""
-    base = alt.Chart(donnees).encode(
-        y=alt.Y("type:N", sort=alt.EncodingSortField(valeur, order="descending"), title=None,
-                axis=alt.Axis(labelLimit=190, ticks=False, domain=False, labelColor=TEXTE)),
-        x=alt.X(f"{valeur}:Q", axis=None,
-                scale=alt.Scale(domain=[0, maximum or max(donnees[valeur].max() * 1.18, 1e-9)])),
-    )
-    marques = base.mark_bar(size=16, cornerRadiusEnd=4).encode(
-        color=couleur, tooltip=[alt.Tooltip("type:N", title="Type"),
-                                alt.Tooltip(f"{etiquette}:N", title="Valeur")])
-    textes = base.mark_text(align="left", dx=6, color=TEXTE).encode(text=f"{etiquette}:N")
-    return (marques + textes).properties(height=alt.Step(hauteur)).configure_view(strokeWidth=0)
+BARRE = {"format": "%.0f\u00a0%%", "min_value": 0, "max_value": 100}   # barres dans les tableaux
 
 
-BARRE = {"format": "%.0f\u202f%%", "min_value": 0, "max_value": 100}   # barres dans les tableaux
-COULEUR_TYPE = alt.condition("datum.type == 'Normal'", alt.value(BLEU), alt.value(ROSE))
-
-
-# ---------- Onglet 1 : simulation en direct ----------
+# ---------- En direct ----------
 
 def remettre_a_zero():
-    st.session_state.simulation = {
-        "en_cours": False, "flux": 0, "attaques": 0, "alertes": 0, "Correct": 0,
-        "Mauvais type": 0, "Attaque manquée": 0, "Fausse alerte": 0,
-        "par_type": {}, "journal": pd.DataFrame(), "envoyes": 0, "erreur": "",
+    etat.simulation = {
+        "en_cours": False, "tour": 0, "totaux": [0, 0, 0, 0],   # messages, arrêtées, manquées, fausses alertes
+        "par_type": {}, "derniers": [], "envoyes": 0, "erreur": "",
     }
 
 
-def basculer():
-    st.session_state.simulation["en_cours"] = not st.session_state.simulation["en_cours"]
-
-
 def tirer_lot(scenario, debit):
-    """Tire des flux au hasard parmi les exemples, selon le scénario choisi."""
+    """Tire des messages au hasard parmi les exemples, selon le scénario choisi."""
     hasard = np.random.default_rng()
     part, types = SCENARIOS[scenario]
     choisis = ["Normal" if hasard.random() >= part else hasard.choice(types) for _ in range(debit)]
@@ -144,12 +126,8 @@ def tirer_lot(scenario, debit):
     return exemples().iloc[lignes].reset_index(drop=True)
 
 
-@st.cache_data
-def positions_par_type():
-    return {t: np.flatnonzero(exemples()["Attack_type"] == t) for t in TYPES}
-
-
-def analyser_lot(etat, scenario, debit, envoi):
+def analyser_lot(sim, scenario, debit, envoi):
+    """Fait classer un lot par le modèle et met à jour les totaux. Renvoie les messages du lot."""
     flux = tirer_lot(scenario, debit)
     predit, confiance, _ = detecteur.predire(modele(), flux)
     lot = pd.DataFrame({
@@ -158,121 +136,123 @@ def analyser_lot(etat, scenario, debit, envoi):
     })
     lot["resultat"] = [detecteur.qualifier(r, p) for r, p in zip(lot.reel, lot.predit)]
 
-    etat["flux"] += len(lot)
-    etat["attaques"] += int((lot.reel != "Normal").sum())
-    etat["alertes"] += int((lot.predit != "Normal").sum())
-    for resultat, n in lot.resultat.value_counts().items():
-        etat[resultat] += int(n)
-    for t, n in lot.predit[lot.predit != "Normal"].value_counts().items():
-        etat["par_type"][t] = etat["par_type"].get(t, 0) + int(n)
-    etat["journal"] = pd.concat([etat["journal"], lot], ignore_index=True).tail(300)
+    messages = []
+    for m in lot.itertuples():
+        sim["totaux"][0] += 1
+        if m.reel != "Normal" and m.predit != "Normal":
+            sim["totaux"][1] += 1
+        elif m.resultat in COMPTEURS:
+            sim["totaux"][COMPTEURS[m.resultat]] += 1
+        sim["par_type"][m.predit] = sim["par_type"].get(m.predit, 0) + 1
+        messages.append({"h": m.heure, "r": m.reel, "p": m.predit,
+                         "c": round(100 * m.confiance), "q": m.resultat})
+    sim["derniers"] = (messages[::-1] + sim["derniers"])[:20]
+    sim["tour"] += 1
 
     if envoi:
         try:
-            etat["envoyes"] += envoi_elastic.envoyer(client_elastic(), lot, scenario)
-            etat["erreur"] = ""
+            sim["envoyes"] += envoi_elastic.envoyer(client_elastic(), lot, scenario)
+            sim["erreur"] = ""
         except Exception as e:
-            etat["erreur"] = f"Envoi vers Elasticsearch impossible : {e}"
+            sim["erreur"] = f"Envoi vers Elasticsearch impossible : {e}"
+    return messages
 
 
-def bande_de_flux(journal, places=120):
-    """Un trait par flux, le plus récent à droite. Sa hauteur est la confiance du modèle."""
-    d = journal.tail(places).reset_index(drop=True)
-    d["place"] = range(places - len(d), places)
-    d["verdict"] = np.where(d.predit == "Normal", "Classé normal", "Classé attaque")
-    axe_x = alt.X("place:O", axis=None, scale=alt.Scale(domain=list(range(places)), paddingInner=0.3))
-    bulle = [alt.Tooltip("heure:N", title="Heure"), alt.Tooltip("predit:N", title="Réponse du modèle"),
-             alt.Tooltip("confiance:Q", title="Confiance", format=".0%"),
-             alt.Tooltip("reel:N", title="Type réel"), alt.Tooltip("resultat:N", title="Résultat")]
-    traits = alt.Chart(d).mark_bar(cornerRadiusEnd=2).encode(
-        x=axe_x,
-        y=alt.Y("confiance:Q", scale=alt.Scale(domain=[0, 1.12]), title="Confiance",
-                axis=alt.Axis(values=[0, 0.5, 1], format="%", gridColor=TRAIT, domain=False,
-                              ticks=False, labelColor=DISCRET, titleColor=DISCRET)),
-        color=alt.Color("verdict:N", title=None,
-                        scale=alt.Scale(domain=["Classé normal", "Classé attaque"], range=[BLEU, ROSE]),
-                        legend=alt.Legend(orient="top", labelColor=TEXTE, symbolType="square")),
-        tooltip=bulle)
-    fautes = d[d.resultat.isin(["Attaque manquée", "Fausse alerte"])]
-    reperes = alt.Chart(fautes).mark_point(filled=True, size=55, color=TEXTE, opacity=1, yOffset=-9).encode(
-        x=axe_x, y="confiance:Q", tooltip=bulle,
-        shape=alt.Shape("resultat:N", title=None,
-                        scale=alt.Scale(domain=["Attaque manquée", "Fausse alerte"],
-                                        range=["triangle-down", "diamond"]),
-                        legend=alt.Legend(orient="top", labelColor=TEXTE, symbolFillColor=TEXTE,
-                                          symbolStrokeColor=TEXTE)))
-    return (traits + reperes).properties(height=240).configure_view(strokeWidth=0)
+def agir():
+    """Bouton pressé dans la scène : démarrer, mettre en pause ou remettre à zéro."""
+    action = etat.controle.action
+    if action == "basculer":
+        etat.simulation["en_cours"] = not etat.simulation["en_cours"]
+    elif action == "zero":
+        remettre_a_zero()
+    etat.relancer = action is not None
 
 
-def onglet_simulation():
-    etat = st.session_state.simulation
-    relie = elastic_connecte()
+def page_direct():
+    sim, relie = etat.simulation, elastic_connecte()
+    st.header("En direct : le contrôleur face à de vrais messages", anchor=False)
+    with st.container(horizontal=True, horizontal_alignment="distribute", key="choix"):
+        scenario = st.segmented_control("Trafic", list(SCENARIOS), default="Trafic mixte", required=True,
+                                        key="scenario", persist_state="session")
+        vitesse = st.segmented_control("Vitesse", list(VITESSES), default="Normale", required=True,
+                                       key="vitesse", persist_state="session")
+    envoi = relie and st.toggle(
+        "Envoyer les résultats à Elasticsearch", value=True, key="envoi", persist_state="session",
+        help=f"Index {envoi_elastic.INDEX}, visible en direct dans Kibana.")
 
-    scenario = st.segmented_control("Scénario", list(SCENARIOS), default="Trafic mixte",
-                                    required=True, key="scenario")
-    c1, c2, c3, c4 = st.columns([2.2, 1.1, 1.1, 1.9], vertical_alignment="bottom", gap="medium")
-    debit = c1.slider("Flux par seconde", 1, 50, 10)
-    c2.button("Mettre en pause" if etat["en_cours"] else "Démarrer", on_click=basculer,
-              type="primary", width="stretch")
-    c3.button("Remettre à zéro", on_click=remettre_a_zero, width="stretch")
-    envoi = c4.toggle("Envoyer à Elasticsearch", value=True, disabled=not relie, key=f"envoi_{relie}",
-                      help=f"Index {envoi_elastic.INDEX}, visible en direct dans Kibana."
-                      if relie else "Elasticsearch n'est pas joignable depuis l'application.") and relie
+    @st.fragment(run_every=1.0 if sim["en_cours"] else None)
+    def scene():
+        if etat.pop("relancer", False):
+            st.rerun()   # la page entière repart, avec ou sans minuterie
+        lot = analyser_lot(sim, scenario, VITESSES[vitesse], envoi) if sim["en_cours"] else []
+        interface.controle(key="controle", on_action_change=agir, data={
+            "marche": sim["en_cours"], "tour": sim["tour"], "lot": lot, "totaux": sim["totaux"],
+            "types": sim["par_type"], "derniers": sim["derniers"]})
+        if sim["envoyes"]:
+            st.caption(f"{nombre(sim['envoyes'])} documents envoyés dans l'index {envoi_elastic.INDEX}. "
+                       f"[Ouvrir le tableau de bord Kibana]({envoi_elastic.TABLEAU_DE_BORD})")
+        if sim["erreur"]:
+            st.warning(sim["erreur"])
 
-    @st.fragment(run_every=1.0 if etat["en_cours"] else None)
-    def direct():
-        if etat["en_cours"]:
-            analyser_lot(etat, scenario, debit, envoi)
-
-        if not etat["flux"]:
-            st.container(border=True).markdown(
-                "Choisir un scénario, puis démarrer. Chaque seconde, des flux que le modèle n'a jamais "
-                "vus arrivent au hasard et sont classés un par un.")
-            return
-
-        normaux = etat["flux"] - etat["attaques"]
-        m = st.columns(5)
-        m[0].metric("Flux analysés", nombre(etat["flux"]))
-        m[1].metric("Alertes levées", nombre(etat["alertes"]))
-        m[2].metric("Attaques manquées", nombre(etat["Attaque manquée"]),
-                    help="Attaques classées comme trafic normal.")
-        m[3].metric("Fausses alertes", nombre(etat["Fausse alerte"]),
-                    help="Flux normaux classés comme attaque.")
-        m[4].metric("Type exact trouvé", pourcent(etat["Correct"], etat["flux"]),
-                    help="Part des flux dont le modèle trouve exactement le type.")
-
-        st.altair_chart(bande_de_flux(etat["journal"]), key="bande")
-        st.caption(f"{pourcent(etat['Attaque manquée'], etat['attaques'])} des attaques manquées, "
-                   f"{pourcent(etat['Fausse alerte'], normaux)} des flux normaux signalés à tort."
-                   + (f" {nombre(etat['envoyes'])} documents envoyés dans l'index "
-                      f"{envoi_elastic.INDEX}." if etat["envoyes"] else ""))
-        if etat["erreur"]:
-            st.warning(etat["erreur"])
-
-        gauche, droite = st.columns([1, 1.35], gap="large")
-        with gauche:
-            st.markdown("**Attaques annoncées par le modèle**")
-            if etat["par_type"]:
-                d = pd.DataFrame(sorted(etat["par_type"].items(), key=lambda v: -v[1]), columns=["type", "n"])
-                d["texte"] = d.n.map(nombre)
-                st.altair_chart(barres(d, "n", "texte", alt.value(ROSE)), key="par_type")
-            else:
-                st.caption("Aucune alerte pour le moment.")
-        with droite:
-            st.markdown("**Derniers flux**")
-            st.dataframe(
-                etat["journal"].iloc[::-1].head(12).assign(confiance=lambda d: 100 * d.confiance),
-                hide_index=True, height="content",
-                column_order=["heure", "predit", "confiance", "reel", "resultat"],
-                column_config={
-                    "heure": "Heure", "predit": "Réponse du modèle", "reel": "Type réel",
-                    "resultat": "Résultat",
-                    "confiance": st.column_config.ProgressColumn("Confiance", **BARRE)})
-
-    direct()
+    scene()
+    st.caption("Ce sont des messages de test. Le modèle ne les a jamais vus pendant l'entraînement. "
+               "Le signe « ! » montre ses erreurs."
+               + ("" if relie else " Elasticsearch n'est pas connecté : les résultats restent dans l'application."))
 
 
-# ---------- Onglet 2 : tester un flux ----------
+# ---------- À vous ----------
+
+def protocole(m):
+    if m["icmp.seq_le"] or m["icmp.checksum"]:
+        return "ICMP"
+    if m["udp.stream"]:
+        return "UDP"
+    if m["tcp.flags"] or m["tcp.checksum"] or m["tcp.ack_raw"]:
+        return "TCP"
+    return "ARP" if m["arp.opcode"] else "Autre"
+
+
+def ligne_ticket(m):
+    """Les mêmes informations que sur les tickets de la présentation."""
+    texte = lambda v: "vide" if str(v) in ("0", "0.0") else str(v)
+    p, web = protocole(m), str(m["http.request.method"])
+    if p == "ICMP":
+        numero = ("Numéro du ping", nombre(m["icmp.seq_le"]))
+    elif p == "UDP":
+        numero = ("Numéro du flux", nombre(m["udp.stream"]))
+    else:
+        numero = ("Séquence, réponse", f"{nombre(m['tcp.seq'])}, {nombre(m['tcp.ack'])}")
+    return [
+        ("Protocole", p), ("Drapeaux TCP", DRAPEAUX.get(int(m["tcp.flags"]), str(int(m["tcp.flags"])))),
+        ("Données", f"{nombre(m['tcp.len'])} octets"),
+        ("Somme de contrôle", nombre(m["icmp.checksum"] if p == "ICMP" else m["tcp.checksum"])), numero,
+        ("Requête web", "vide" if web in ("0", "0.0") else web), ("Sujet MQTT", texte(m["mqtt.topic"])),
+    ]
+
+
+def tirer_tickets(parties=5):
+    """Prépare des parties de 6 tickets : 3 messages normaux et 3 attaques, dans le désordre."""
+    hasard = np.random.default_rng()
+    lignes = []
+    for _ in range(parties):
+        types = ["Normal"] * 3 + list(hasard.choice(ATTAQUES, 3, replace=False))
+        hasard.shuffle(types)
+        lignes += [int(hasard.choice(positions_par_type()[t])) for t in types]
+    m = exemples().iloc[lignes].reset_index(drop=True)
+    predit, confiance, _ = detecteur.predire(modele(), m)
+    return [{"champs": ligne_ticket(l), "reel": l["Attack_type"], "modele": p, "conf": round(100 * c),
+             "pourquoi": detecteur.DESCRIPTIONS[l["Attack_type"]]}
+            for (_, l), p, c in zip(m.iterrows(), predit, confiance)]
+
+
+def page_jeu():
+    st.header("À vous de contrôler : laisser passer ou arrêter ?", anchor=False)
+    if "tickets" not in etat:
+        etat.tickets = tirer_tickets()
+    interface.jeu(key="jeu", data={"tickets": etat.tickets})
+
+
+# ---------- Tester ----------
 
 def accorder_tcp(flux):
     """Les indicateurs TCP se déduisent des drapeaux : on les garde cohérents."""
@@ -284,23 +264,34 @@ def accorder_tcp(flux):
     flux["tcp.connection.fin"] = float(bool(d & 1))
 
 
-def autre_flux():
-    st.session_state.tirage += 1
+def autre_ticket():
+    etat.tirage += 1
 
 
-def onglet_test():
-    gauche, droite = st.columns([1.15, 1], gap="large")
-    with gauche:
-        a, b = st.columns([1.6, 1], vertical_alignment="bottom")
-        choix = a.selectbox("Type de trafic à envoyer", TYPES, index=TYPES.index("DDoS_TCP"))
-        b.button("Tirer un autre flux", on_click=autre_flux, width="stretch")
+def en_votes(probas):
+    """Transforme les probabilités en 100 voix entières, en gardant au plus cinq types."""
+    p = 100 * probas.sort_values(ascending=False)
+    voix = np.floor(p).astype(int)
+    for t in (p - voix).sort_values(ascending=False).index[: 100 - int(voix.sum())]:
+        voix[t] += 1
+    voix = voix[voix > 0]
+    votes = [(t, int(v)) for t, v in voix.head(5).items()]
+    reste = 100 - sum(v for _, v in votes)
+    return votes + ([("Autres types", reste)] if reste else [])
 
+
+def tester_message():
+    gauche, droite = st.container(key="essai").columns([1.12, 1], gap="large")
+    with gauche, st.container(key="ticket"):
+        a, b = st.columns([1.5, 1], vertical_alignment="bottom")
+        choix = a.selectbox("Type de message", TYPES, index=TYPES.index("DDoS_TCP"),
+                            key="type", persist_state="session")
+        b.button("Autre ticket", on_click=autre_ticket, width="stretch")
         lignes = positions_par_type()[choix]
-        ligne = int(lignes[st.session_state.tirage % len(lignes)])
+        ligne = int(lignes[etat.tirage % len(lignes)])
         origine = exemples().iloc[ligne]
         flux = origine.copy()
 
-        st.caption("Modifier une valeur relance l'analyse.")
         colonnes = st.columns(2)
         for i, (champ, nom) in enumerate(CHAMPS_MODIFIABLES.items()):
             zone, cle = colonnes[i % 2], f"{champ}_{ligne}"
@@ -313,51 +304,40 @@ def onglet_test():
                 flux[champ] = zone.selectbox(nom, options, index=options.index(str(origine[champ])),
                                              format_func=lambda v: "Aucune" if v == "0" else v, key=cle)
             else:
-                flux[champ] = float(zone.number_input(nom, min_value=0, value=int(origine[champ]),
-                                                      step=1, key=cle))
+                entier = int(origine[champ])   # quelques numéros du dataset ne sont pas entiers
+                valeur = zone.number_input(nom, min_value=0, value=entier, step=1, key=cle)
+                if valeur != entier:
+                    flux[champ] = float(valeur)
         accorder_tcp(flux)
         modifies = [c for c in CHAMPS_MODIFIABLES if str(flux[c]) != str(origine[c])]
 
-    un_flux = flux.to_frame().T
-    predit, confiance, probas = detecteur.predire(modele(), un_flux)
-    predit, confiance = predit.iloc[0], confiance.iloc[0]
-
+    predit, confiance, probas = detecteur.predire(modele(), flux.to_frame().T)
+    predit = predit.iloc[0]
+    if modifies:
+        s = "s" if len(modifies) > 1 else ""
+        phrase = f"Ticket modifié à partir d'un exemple {choix} : {len(modifies)} valeur{s} changée{s}."
+    else:
+        phrase = f"Vrai type : {choix}. " + {
+            "Correct": "Le modèle a raison.",
+            "Mauvais type": "Le modèle arrête l'attaque, mais il se trompe de type.",
+            "Attaque manquée": "Le modèle a manqué cette attaque.",
+            "Fausse alerte": "C'est une fausse alerte."}[detecteur.qualifier(choix, predit)]
     with droite:
-        normal = predit == "Normal"
-        with st.container(key="verdict_normal" if normal else "verdict_attaque"):
-            st.markdown(f"{'Trafic normal' if normal else 'Attaque détectée'}, "
-                        f"confiance {pourcent(confiance, decimales=0)}")
-            st.markdown(f"## {predit}")
-            st.markdown(detecteur.DESCRIPTIONS[predit])
-        if modifies:
-            st.markdown(f"Flux modifié à partir d'un exemple **{choix}** "
-                        f"({len(modifies)} valeur{'s' if len(modifies) > 1 else ''} changée"
-                        f"{'s' if len(modifies) > 1 else ''}).")
-        else:
-            st.markdown(f"Type réel : **{choix}**. "
-                        + {"Correct": "Le modèle a raison.",
-                           "Mauvais type": "Le modèle voit une attaque, mais se trompe de type.",
-                           "Attaque manquée": "Le modèle a manqué cette attaque.",
-                           "Fausse alerte": "C'est une fausse alerte."}[detecteur.qualifier(choix, predit)])
-        st.markdown("**Hypothèses les plus probables**")
-        d = probas.iloc[0].sort_values(ascending=False).head(5).rename_axis("type").reset_index(name="p")
-        d = d[d.p >= 0.005]
-        d["texte"] = d.p.map(lambda v: pourcent(v, decimales=0))
-        st.altair_chart(barres(d, "p", "texte", COULEUR_TYPE, hauteur=30, maximum=1.15), key="hypotheses")
-        with st.expander("Voir les 46 variables de ce flux"):
-            st.dataframe(pd.DataFrame({"Variable": detecteur.COLONNES,
+        interface.verdict(key="verdict", data={
+            "predit": predit, "description": detecteur.DESCRIPTIONS[predit], "phrase": phrase,
+            "votes": en_votes(probas.iloc[0])})
+        with st.expander("Voir les 46 informations du ticket"):
+            st.dataframe(pd.DataFrame({"Information": detecteur.COLONNES,
                                        "Valeur": [str(flux[c]) for c in detecteur.COLONNES]}),
                          hide_index=True, height=280)
 
-
-# ---------- Onglet 3 : analyser un fichier ----------
 
 @st.cache_data
 def fichier_exemple():
     return exemples().sample(300, random_state=7).to_csv(index=False).encode("utf-8")
 
 
-@st.cache_data(show_spinner="Analyse en cours...", max_entries=3)
+@st.cache_data(show_spinner="Le contrôleur lit le fichier...", max_entries=3)
 def analyser_fichier(fichier):
     flux = pd.read_csv(fichier, low_memory=False)
     predit, confiance, _ = detecteur.predire(modele(), flux)
@@ -371,137 +351,144 @@ def analyser_fichier(fichier):
     return resultat
 
 
-def onglet_fichier():
-    a, b = st.columns([2.4, 1], vertical_alignment="center", gap="large")
+def tester_fichier():
+    a, b = st.columns([2.2, 1], vertical_alignment="center", gap="large")
     fichier = a.file_uploader("Fichier CSV au format Edge-IIoTset", type="csv")
-    b.download_button("Télécharger un fichier d'exemple", fichier_exemple(),
-                      "flux_exemple.csv", "text/csv", width="stretch")
-    b.caption("300 flux de test, à renvoyer dans la zone de gauche.")
+    b.download_button("Télécharger un exemple", fichier_exemple(), "messages_exemple.csv", "text/csv",
+                      width="stretch")
+    b.caption("300 messages de test, à déposer dans la zone de gauche.")
     if fichier is None:
         return
     try:
         r = analyser_fichier(fichier)
-    except ValueError as e:
-        st.error(f"Ce fichier ne peut pas être analysé. {e}")
-        return
     except Exception as e:
-        st.error(f"Ce fichier n'est pas un CSV lisible : {e}")
+        noms = str(e).split(", ")
+        if noms[0].startswith("Colonnes absentes"):
+            reste = f" et {len(noms) - 6} autres" if len(noms) > 6 else ""
+            st.error(f"Ce fichier ne peut pas être analysé. {', '.join(noms[:6])}{reste}.")
+        else:
+            st.error("Ce fichier n'est pas un CSV lisible. Essayez avec le fichier d'exemple.")
         return
 
-    alertes = int((r.type_predit != "Normal").sum())
-    m = st.columns(5)
-    m[0].metric("Flux analysés", nombre(len(r)))
-    m[1].metric("Alertes levées", nombre(alertes))
+    compteurs = [(nombre(len(r)), "messages"), (nombre((r.type_predit != "Normal").sum()), "messages arrêtés")]
     if "resultat" in r:
-        m[2].metric("Attaques manquées", nombre((r.resultat == "Attaque manquée").sum()))
-        m[3].metric("Fausses alertes", nombre((r.resultat == "Fausse alerte").sum()))
-        m[4].metric("Type exact trouvé", pourcent((r.resultat == "Correct").sum(), len(r)))
-        st.caption("Ce score est trop optimiste si le fichier contient des flux qui ont servi à "
-                   "l'entraînement. C'est le cas du dataset complet.")
-
-    gauche, droite = st.columns([1, 1.35], gap="large")
+        compteurs += [(nombre((r.resultat == "Attaque manquée").sum()), "attaques manquées"),
+                      (nombre((r.resultat == "Fausse alerte").sum()), "fausses alertes")]
+    gauche, droite = st.columns([1, 1.25], gap="large")
     with gauche:
-        st.markdown("**Réponses du modèle**")
-        d = r.type_predit.value_counts().rename_axis("type").reset_index(name="n")
-        d["texte"] = d.n.map(nombre)
-        st.altair_chart(barres(d, "n", "texte", COULEUR_TYPE), key="types_fichier")
+        interface.bilan(key="bilan", data={
+            "compteurs": compteurs, "types": [(t, int(n)) for t, n in r.type_predit.value_counts().items()]})
     with droite:
-        st.markdown("**Détail**" + (" des 1\u202f000 premières lignes" if len(r) > 1000 else ""))
         st.dataframe(r.head(1000).assign(confiance=lambda d: 100 * d.confiance),
-                     hide_index=True, height=420, column_config={
-            "ligne": "Ligne", "type_predit": "Réponse du modèle", "type_reel": "Type réel",
+                     hide_index=True, height=430, column_config={
+            "ligne": "Ligne", "type_predit": "Réponse du modèle", "type_reel": "Vrai type",
             "resultat": "Résultat", "confiance": st.column_config.ProgressColumn("Confiance", **BARRE)})
-        st.download_button("Télécharger les résultats", r.to_csv(index=False).encode("utf-8"),
+        st.download_button("Télécharger les réponses", r.to_csv(index=False).encode("utf-8"),
                            "resultats_detection.csv", "text/csv")
+    if "resultat" in r:
+        st.caption(f"Type exact trouvé : {pourcent((r.resultat == 'Correct').sum(), len(r))}. Ce score est trop "
+                   "optimiste si le fichier contient des messages de l'entraînement. C'est le cas du dataset complet.")
 
 
-# ---------- Onglet 4 : performance ----------
+def page_tester():
+    st.header("Tester un message ou un fichier", anchor=False)
+    mode = st.segmented_control("Que tester ?", ["Un message", "Un fichier CSV"], default="Un message",
+                                required=True, key="mode", persist_state="session", label_visibility="collapsed")
+    if mode == "Un message":
+        tester_message()
+    else:
+        tester_fichier()
 
-def onglet_performance():
-    m = metriques()
-    st.markdown(f"Résultats sur {nombre(m['flux_test'])} flux de test, jamais vus pendant l'entraînement.")
-    c = st.columns(4)
-    c[0].metric("Attaques détectées", pourcent(m["attaques"] - m["attaques_manquees"], m["attaques"]),
-                help="Attaques signalées, même si le type annoncé n'est pas le bon.")
-    c[0].caption("tous types confondus")
-    c[1].metric("Attaques manquées", nombre(m["attaques_manquees"]))
-    c[1].caption(f"sur {nombre(m['attaques'])} attaques")
-    c[2].metric("Fausses alertes", nombre(m["fausses_alertes"]))
-    c[2].caption(f"sur {nombre(m['normaux'])} flux normaux")
-    c[3].metric("Type exact trouvé", pourcent(m["accuracy"]), help="C'est l'accuracy sur 15 classes.")
-    c[3].caption("parmi 15 types")
 
-    ordre = [t for t in TYPES if t in m["classes"]]
+# ---------- Résultats ----------
+
+def matrice(m, ordre):
+    """Matrice de confusion, en part de chaque ligne."""
     lignes = []
     for i, reel in enumerate(m["classes"]):
         for j, predit in enumerate(m["classes"]):
-            n = m["confusion"][i][j]
-            part = n / m["nombre"][i]
-            lignes.append((reel, predit, n, part, pourcent(part), pourcent(part, decimales=0) if part >= 0.02 else ""))
+            part = m["confusion"][i][j] / m["nombre"][i]
+            lignes.append((reel, predit, m["confusion"][i][j], part, pourcent(part),
+                           pourcent(part, decimales=0) if part >= 0.02 else ""))
     d = pd.DataFrame(lignes, columns=["reel", "predit", "n", "part", "texte", "court"])
-
-    st.markdown("**Matrice de confusion**")
-    st.caption("Chaque ligne est un type réel. Les pourcentages d'une ligne font 100\u202f%. "
-               "La diagonale contient les bonnes réponses.")
+    axe = {"ticks": False, "domain": False, "labelOverlap": False, "labelColor": ENCRE, "titleColor": ENCRE}
     base = alt.Chart(d).encode(
         x=alt.X("predit:N", sort=ordre, title="Réponse du modèle",
-                axis=alt.Axis(labelAngle=-40, labelOverlap=False, orient="top", ticks=False, domain=False,
-                              labelLimit=160, labelColor=TEXTE, titleColor=DISCRET)),
-        y=alt.Y("reel:N", sort=ordre, title="Type réel",
-                axis=alt.Axis(labelOverlap=False, labelFlush=False, ticks=False, domain=False, labelLimit=170,
-                              labelColor=TEXTE, titleColor=DISCRET)))
-    cases = base.mark_rect(stroke=FOND, strokeWidth=2).encode(
-        color=alt.Color("part:Q", legend=None, scale=alt.Scale(domain=[0, 1], range=["#24143A", "#C084FC"])),
-        tooltip=[alt.Tooltip("reel:N", title="Type réel"), alt.Tooltip("predit:N", title="Réponse du modèle"),
-                 alt.Tooltip("n:Q", title="Flux", format=","), alt.Tooltip("texte:N", title="Part de la ligne")])
-    textes = base.mark_text(fontSize=11).encode(
-        text="court:N", color=alt.condition("datum.part > 0.8", alt.value(FOND), alt.value(TEXTE)))
-    st.altair_chart((cases + textes).properties(height=640).configure_view(strokeWidth=0), key="confusion")
+                axis=alt.Axis(labelAngle=-40, orient="top", labelLimit=160, **axe)),
+        y=alt.Y("reel:N", sort=ordre, title="Vrai type", axis=alt.Axis(labelFlush=False, labelLimit=170, **axe)))
+    cases = base.mark_rect(stroke="white", strokeWidth=2).encode(
+        color=alt.condition("datum.reel == datum.predit",
+                            alt.Color("part:Q", legend=None, scale=alt.Scale(domain=[0, 1], range=["#EEF0F4", BLEU])),
+                            alt.value("#EEF0F4")),
+        tooltip=[alt.Tooltip("reel:N", title="Vrai type"), alt.Tooltip("predit:N", title="Réponse du modèle"),
+                 alt.Tooltip("n:Q", title="Messages", format=","), alt.Tooltip("texte:N", title="Part de la ligne")])
+    fautes = base.transform_filter("datum.reel != datum.predit").mark_rect(
+        stroke="white", strokeWidth=2, color=ROUGE).encode(
+        opacity=alt.Opacity("part:Q", legend=None, scale=alt.Scale(domain=[0, 0.25], range=[0, 0.85], clamp=True)))
+    textes = base.mark_text(fontSize=11, font="Overpass").encode(
+        text="court:N", color=alt.condition("datum.reel == datum.predit", alt.value("white"), alt.value(ENCRE)))
+    return (cases + fautes + textes).properties(height=620).configure_view(strokeWidth=0)
 
-    st.markdown("**Détail par type**")
-    detail = pd.DataFrame({"type": m["classes"], "nombre": m["nombre"],
-                           "rappel": [100 * v for v in m["rappel"]],
-                           "precision": [100 * v for v in m["precision"]]})
-    detail = detail.set_index("type").loc[ordre].reset_index()
-    st.dataframe(detail, hide_index=True, height="content", column_config={
-        "type": "Type réel", "nombre": st.column_config.NumberColumn("Flux de test", format="localized"),
-        "rappel": st.column_config.ProgressColumn("Rappel", help="Part des flux de ce type bien reconnus.", **BARRE),
-        "precision": st.column_config.ProgressColumn(
-            "Précision", help="Quand le modèle annonce ce type, part des fois où il a raison.", **BARRE)})
 
-    with st.expander("Pourquoi ce score est plus bas que celui du notebook W2 (92,87\u202f%)"):
+def page_resultats():
+    m = metriques()
+    ordre = list(pd.Series(m["rappel"], m["classes"]).sort_values(ascending=False).index)   # du mieux reconnu au moins bien
+    arretees = pourcent(m["attaques"] - m["attaques_manquees"], m["attaques"])
+    st.header(f"Résultats sur {nombre(m['flux_test'])} messages jamais vus par le modèle", anchor=False)
+    interface.resultats(key="resultats", data={
+        "classes": m["classes"], "confusion": m["confusion"], "ordre": ordre,
+        "chiffres": [(arretees, "des attaques sont arrêtées"),
+                     (pourcent(m["accuracy"]), "des messages ont le type exact, parmi 15"),
+                     (pourcent(m["fausses_alertes"], m["normaux"]), "des messages normaux sont arrêtés par erreur")]})
+    st.caption(f"En nombres : {nombre(m['attaques_manquees'])} attaques manquées sur {nombre(m['attaques'])}, et "
+               f"{nombre(m['fausses_alertes'])} fausses alertes sur {nombre(m['normaux'])} messages normaux.")
+
+    with st.expander("Voir la matrice de confusion"):
+        st.caption("Chaque ligne est un vrai type. Ses pourcentages font 100\u00a0%. "
+                   "Les bonnes réponses sont en bleu, les erreurs en rouge.")
+        st.altair_chart(matrice(m, ordre), key="confusion")
+    with st.expander("Voir le détail par type"):
+        detail = pd.DataFrame({"type": m["classes"], "nombre": m["nombre"], "rappel": [100 * v for v in m["rappel"]],
+                               "precision": [100 * v for v in m["precision"]]}).set_index("type").loc[ordre].reset_index()
+        st.dataframe(detail, hide_index=True, height="content", column_config={
+            "type": "Vrai type", "nombre": st.column_config.NumberColumn("Messages de test", format="localized"),
+            "rappel": st.column_config.ProgressColumn(
+                "Rappel", help="Part des messages de ce type bien reconnus.", **BARRE),
+            "precision": st.column_config.ProgressColumn(
+                "Précision", help="Quand le modèle annonce ce type, part des fois où il a raison.", **BARRE)})
+    with st.expander("Pourquoi ce score est plus bas que celui du notebook W2 (92,87\u00a0%)"):
         st.markdown(
-            "Dans le fichier d'origine, le même zéro est écrit de deux façons, « 0 » ou « 0.0 », "
+            "Dans le fichier d'origine, le même zéro est écrit de deux façons, `0` ou `0.0`, "
             "et cette écriture dépend du type de trafic. Le modèle du notebook s'en servait pour deviner "
-            "la classe. Ce n'est pas un signal réseau : c'est un défaut du fichier.\n\n"
+            "la réponse. Il regardait l'encre du ticket, pas le voyageur.\n\n"
             "Le modèle de cette application est entraîné avec une seule écriture du zéro. Son score est "
             "plus bas, mais il mesure une vraie détection. Le script `app/verifier_zeros.py` refait "
             "la comparaison.")
 
 
-# ---------- Page ----------
+# ---------- Le menu et la page choisie ----------
 
-if "simulation" not in st.session_state:
+etat.setdefault("page", 0)
+etat.setdefault("tirage", 0)
+if "simulation" not in etat:
     remettre_a_zero()
-st.session_state.setdefault("tirage", 0)
 
-titre, etat_systeme = st.columns([3, 1.15], vertical_alignment="bottom")
-titre.title("Détection d'intrusions IoT")
-titre.markdown("Le modèle lit un flux réseau et le classe : trafic normal, ou l'un des 14 types d'attaque.")
-with etat_systeme:
-    if elastic_connecte():
-        st.badge("Elasticsearch connecté", icon=":material/check_circle:", color="green")
-        st.link_button("Ouvrir le tableau de bord Kibana", envoi_elastic.TABLEAU_DE_BORD, width="stretch")
-    else:
-        st.badge("Elasticsearch non connecté", icon=":material/cloud_off:", color="gray")
 
-direct, test, fichier, performance = st.tabs(
-    ["Simulation en direct", "Tester un flux", "Analyser un fichier", "Performance"])
-with direct:
-    onglet_simulation()
-with test:
-    onglet_test()
-with fichier:
-    onglet_fichier()
-with performance:
-    onglet_performance()
+def changer_de_page():
+    if etat.ligne.aller is not None:
+        etat.page = int(etat.ligne.aller)
+        etat.simulation["en_cours"] = False
+        etat.pop("tickets", None)   # de nouveaux tickets à chaque visite
+
+
+def commencer():
+    etat.page = 1
+    etat.simulation["en_cours"] = True
+
+
+interface.ligne(key="ligne", data={"noms": PAGES, "page": etat.page}, on_aller_change=changer_de_page)
+if etat.page == 0:
+    interface.depart(key="depart", on_commencer_change=commencer)
+else:
+    with st.container(key="corps"):
+        [None, page_direct, page_jeu, page_tester, page_resultats][etat.page]()

@@ -1,0 +1,65 @@
+/* Habillage des éléments de Streamlit : même charte que les scènes. */
+:root{--mur:#fbfbf8;--joint:#e0e1db;--ink:#15171c;--doux:#474b54;--jaune:#ffc800;--bleu:#1749b8;--rouge:#e2341d;--papier:#fff0b3}
+
+/* La page : le menu et la page de départ prennent toute la largeur, le reste tient dans une colonne. */
+[data-testid="stHeader"]{background:none;height:44px;min-height:0;pointer-events:none}
+[data-testid="stHeader"] :is(button,a){pointer-events:auto}
+[data-testid="stMainBlockContainer"]{max-width:none;padding:0 0 56px}
+[data-testid="stMainBlockContainer"]>[data-testid="stVerticalBlock"]{gap:0}
+.st-key-corps{max-width:1240px;margin:0 auto;padding:28px 24px 0;gap:20px}
+.st-key-corps h2{font-weight:800;font-size:clamp(25px,3vw,36px);line-height:1.12;letter-spacing:-.012em;padding:0;text-wrap:balance}
+[data-testid="stHeading"] [data-testid="stMarkdownContainer"]{margin-bottom:0}
+.st-key-corps p{line-height:1.42}
+[data-testid="stCaptionContainer"],[data-testid="stCaptionContainer"] p{color:var(--doux);font-size:15px;opacity:1}
+[data-testid="stWidgetLabel"] p{font-weight:700;font-size:15px;color:var(--ink)}
+
+/* Les choix : des plaques rondes, jaunes quand elles sont choisies. */
+[data-testid="stButtonGroup"] [role="radiogroup"]{display:flex;flex-wrap:wrap;gap:8px}
+[data-testid="stButtonGroup"] [role="radiogroup"] button[role="radio"]{min-height:42px;margin:0;padding:3px 18px 0;border:3px solid var(--ink)!important;border-radius:99px;background:#fff;color:var(--ink);transition:background .15s}
+[data-testid="stButtonGroup"] [role="radiogroup"] button[role="radio"]:hover{background:var(--papier);color:var(--ink);border-color:var(--ink)}
+[data-testid="stButtonGroup"] [role="radiogroup"] button[role="radio"][aria-checked="true"]{background:var(--jaune);color:var(--ink);border-color:var(--ink)}
+[data-testid="stButtonGroup"] button p{font-weight:700;font-size:15.5px;line-height:1.2}
+
+.st-key-choix{gap:14px 32px}
+
+/* Les boutons */
+[data-testid="stButton"] button,[data-testid="stDownloadButton"] button,[data-testid="stFileUploader"] button[kind="secondary"]{min-height:44px;padding:4px 20px 0;border:3px solid var(--ink);border-radius:99px;background:#fff;color:var(--ink)}
+[data-testid="stButton"] button:hover,[data-testid="stDownloadButton"] button:hover,[data-testid="stFileUploader"] button[kind="secondary"]:hover{background:var(--jaune);color:var(--ink);border-color:var(--ink)}
+[data-testid="stButton"] button p,[data-testid="stDownloadButton"] button p,[data-testid="stFileUploader"] button p{font-weight:700;font-size:16px}
+[data-testid="stMain"] button:focus-visible{outline:3px solid var(--bleu);outline-offset:2px;box-shadow:none}
+
+/* Le ticket à modifier */
+.st-key-ticket{--r:14px;background:var(--papier);border-radius:10px;padding:24px 34px 30px;gap:14px;
+  -webkit-mask:radial-gradient(var(--r) at 0 50%,#0000 97%,#000) 0 0/51% 100% no-repeat,radial-gradient(var(--r) at 100% 50%,#0000 97%,#000) 100% 0/51% 100% no-repeat;
+  mask:radial-gradient(var(--r) at 0 50%,#0000 97%,#000) 0 0/51% 100% no-repeat,radial-gradient(var(--r) at 100% 50%,#0000 97%,#000) 100% 0/51% 100% no-repeat}
+.st-key-ticket [data-testid="stVerticalBlock"]{gap:12px}
+.st-key-ticket [data-testid="stSelectbox"] [role="group"],.st-key-ticket [data-testid="stNumberInputContainer"]{background:#fff;border:2px solid var(--ink)}
+.st-key-ticket input{font-family:"Overpass Mono",monospace;font-weight:600;font-size:16px}
+
+/* Les volets et le dépôt de fichier */
+[data-testid="stExpander"] details{border:2px solid var(--ink);border-radius:10px}
+[data-testid="stExpander"] summary p{font-weight:700;font-size:16px}
+[data-testid="stFileUploaderDropzone"]{background:var(--papier);border:3px dashed var(--ink);border-radius:10px;padding:22px 24px}
+/* Ces deux textes de Streamlit n'existent qu'en anglais : on les remplace. */
+[data-testid="stFileUploaderDropzone"] button[kind="secondary"] p,[data-testid="stFileUploaderDropzoneInstructions"] span{font-size:0}
+[data-testid="stFileUploaderDropzone"] button[kind="secondary"] p::after{content:"Choisir un fichier";font-size:16px}
+[data-testid="stFileUploaderDropzoneInstructions"] span::after{content:"ou déposez-le ici (CSV, 200 Mo au plus)";font-size:15px;color:var(--ink)}
+
+/* Écran étroit : la réponse passe sous le ticket. */
+@media (max-width:1000px){
+  .st-key-essai>[data-testid="stLayoutWrapper"]>[data-testid="stHorizontalBlock"]{flex-direction:column;gap:22px}
+  .st-key-essai>[data-testid="stLayoutWrapper"]>[data-testid="stHorizontalBlock"]>[data-testid="stColumn"]{width:100%;flex:none}
+}
+@media (max-width:760px){
+  [data-testid="stHeader"]{height:36px}
+  .st-key-corps{padding:20px 14px 0;gap:16px}
+  .st-key-ticket{padding:18px 22px 22px}
+  .st-key-corps [data-testid="stHorizontalBlock"]{gap:14px}
+  [data-testid="stButtonGroup"] [role="radiogroup"] button[role="radio"]{padding:3px 13px 0;min-height:40px}
+  [data-testid="stButtonGroup"] button p{font-size:14.5px}
+}
+/* Écran peu haut : tout le contrôle en direct doit rester visible. */
+@media (max-height:800px) and (min-width:1200px){
+  [data-testid="stHeader"]{top:50px}
+  .st-key-corps{padding-top:18px;gap:14px}
+}

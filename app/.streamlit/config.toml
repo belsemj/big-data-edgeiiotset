@@ -1,10 +1,33 @@
 [theme]
-base = "dark"
-primaryColor = "#A855F7"
-backgroundColor = "#170B26"
-secondaryBackgroundColor = "#24143A"
-textColor = "#F1EBFB"
-borderColor = "#43305F"
+base = "light"
+primaryColor = "#1749B8"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#FBFBF8"
+textColor = "#15171C"
+borderColor = "#15171C"
+linkColor = "#1749B8"
+baseRadius = "8px"
+showWidgetBorder = true
+dataframeBorderColor = "#D5D6D0"
+dataframeHeaderBackgroundColor = "#FBFBF8"
+dataframeHeaderTextColor = "#474B54"
+codeTextColor = "#15171C"
+codeBackgroundColor = "#FFF0B3"
+font = "Overpass, sans-serif"
+headingFont = "Overpass, sans-serif"
+codeFont = "'Overpass Mono', monospace"
+
+[[theme.fontFaces]]
+family = "Overpass"
+url = "app/static/overpass.woff2"
+weight = "100 900"
+style = "normal"
+
+[[theme.fontFaces]]
+family = "Overpass Mono"
+url = "app/static/overpass-mono.woff2"
+weight = "300 700"
+style = "normal"
 
 [client]
 toolbarMode = "minimal"
@@ -14,3 +37,4 @@ gatherUsageStats = false
 
 [server]
 headless = true
+enableStaticServing = true
