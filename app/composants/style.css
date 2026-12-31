@@ -154,7 +154,7 @@ svg text{font-family:Overpass,"Segoe UI",Arial,sans-serif}
 }
 /* Écran d'ordinateur portable : chaque scène tient en entier. */
 @media (max-height:800px) and (min-width:1200px){
-  .ligne{padding:12px max(20px,calc(50vw - 596px)) 8px}.enseigne{display:none}.une{height:clamp(500px,100vh - 150px,560px)}.trois{padding-top:26px}
+  .ligne{padding:12px max(190px,calc(50vw - 596px)) 8px max(20px,calc(50vw - 596px))}.enseigne{display:none}.une{height:clamp(500px,100vh - 150px,560px)}.trois{padding-top:26px}
   .scene{height:clamp(190px,100vh - 462px,300px);margin:12px 0 14px}.panneau{padding:16px 24px 16px}
   .ticket{min-height:404px;padding-top:22px}
 }

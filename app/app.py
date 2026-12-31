@@ -470,7 +470,7 @@ def page_resultats():
 
 etat.setdefault("page", 0)
 etat.setdefault("tirage", 0)
-if "simulation" not in etat:
+if "tour" not in etat.get("simulation", {}):   # première visite, ou page ouverte avant une mise à jour du site
     remettre_a_zero()
 
 
